@@ -1,0 +1,41 @@
+# CrazySim (software-in-the-loop) drones only. Merged on top of common.yaml.
+# Matches: sitl_multiagent_square.sh -n 4  -> spawns at (0,0) (1,0) (0,1) (1,1)
+# Drone N listens on udp://127.0.0.1:(19850+N-1). The simulator serves cf_1..cf_N in order,
+# so the enabled drones must be the first ones in this list.
+fileversion: 3
+
+robots:
+  cf_1:
+    enabled: true
+    uri: udp://127.0.0.1:19850
+    initial_position: [0.0, 0.0, 0.0]
+    type: cf_sim
+  cf_2:
+    enabled: false
+    uri: udp://127.0.0.1:19851
+    initial_position: [1.0, 0.0, 0.0]
+    type: cf_sim
+  cf_3:
+    enabled: false
+    uri: udp://127.0.0.1:19852
+    initial_position: [0.0, 1.0, 0.0]
+    type: cf_sim
+  cf_4:
+    enabled: false
+    uri: udp://127.0.0.1:19853
+    initial_position: [1.0, 1.0, 0.0]
+    type: cf_sim
+
+robot_types:
+  cf_sim:
+    motion_capture:
+      tracking: "vendor"   # no mocap in sim: the firmware estimator uses simulated sensors
+    big_quad: false
+
+all:
+  firmware_logging:
+    default_topics:        # added to pose + status from common.yaml
+      scan:                # Multiranger -> sensor_msgs/LaserScan on /<name>/scan (MuJoCo sim)
+        frequency: 10 # Hz
+      odom:
+        frequency: 10 # Hz

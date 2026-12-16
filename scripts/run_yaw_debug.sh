@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # run_yaw_debug.sh - one command for the yaw-debug experiment (step C):
-#   1. start CrazySim (MuJoCo + one firmware process per drone)
-#   2. start the Crazyswarm2 server (cflib backend) with crazyflies_sim.yaml
+#   1+2. start CrazySim + the Crazyswarm2 server in one go:
+#        ros2 launch crazyflie_test bringup.launch.py mode:=crazysim sim_debug:=true
+#        (config = common.yaml + crazysim.yaml + crazysim_debug.yaml)
 #   3. record a rosbag with pose + all dbg_* topics of the enabled drones
 #   4. fly `ros2 run crazyflie_examples figure8` RUNS times in a row, without restarting anything
 #   5. stop everything (also on Ctrl+C) and print where the data is
@@ -14,7 +15,7 @@
 # Settings (environment variables):
 #   RUNS    number of figure8 flights in a row            (default 5)
 #   PAUSE   seconds on the ground between flights          (default 5)
-#   LAYOUT  auto      = (default) chosen from how many drones are enabled in crazyflies_sim.yaml:
+#   LAYOUT  auto      = (default) chosen from how many drones are enabled in config/crazysim.yaml:
 #                       1 enabled -> single (below), 2-4 enabled -> square with that many drones
 #           single    = sitl_singleagent.sh at the drone's yaml initial_position (only cf_1 enabled)
 #           square    = sitl_multiagent_square.sh -n <enabled>  -> (0,0) (1,0) (0,1) (1,1) = yaml positions
@@ -22,7 +23,8 @@
 #           obstacles = sitl_multiagent_text.sh -f spawn_obstacles_4.txt -s scene_obstacles.xml
 #   MODEL   CrazySim drone model                           (default cf2x_T350)
 #
-# Output: /tmp/yaw_debug_<date>_<time>/  (bag/, runs.csv, sim.log, server.log, flight_N.log, yaml copy)
+# Output: /tmp/yaw_debug_<date>_<time>/  (bag/, runs.csv, bringup.log, flight_N.log,
+#         crazyflies_sim.yaml = the merged config that was flown)
 # Note: this script runs the simulator that lives in /mnt/Storage/simulator/CrazySim (nothing is written there
 # except the firmware's own out.log/error.log, as with every normal sim launch).
 
@@ -33,21 +35,29 @@ PAUSE=${PAUSE:-5}
 LAYOUT=${LAYOUT:-auto}
 MODEL=${MODEL:-cf2x_T350}
 
-FW_DIR=/mnt/Storage/simulator/CrazySim/crazyflie-firmware
-LAUNCH_DIR=$FW_DIR/tools/crazyflie-simulation/simulator_files/mujoco/launch
-YAML=$HOME/ros_ws/src/crazyflie_test/config/crazyflies_sim.yaml
 OUT=/tmp/yaw_debug_$(date +%Y%m%d_%H%M%S)
 mkdir -p "$OUT"
-cp "$YAML" "$OUT/"
+YAML=$OUT/crazyflies_sim.yaml   # merged copy of the config that is flown (name kept for yaw_report.py)
 
 say() { echo -e "\e[1;36m[yaw-debug]\e[0m $*"; }
 
-# ---- ROS environment (same as `source ~/install/setup.bash` in a normal terminal) ----
+# ---- ROS environment: this one file also loads /opt/ros/humble and ~/install ----
 # (ROS setup files read unset variables, so `set -u` must be off while sourcing them)
 set +u
-source /opt/ros/humble/setup.bash
-source "$HOME/install/setup.bash"
+source "$HOME/ros_ws/install/setup.bash"
 set -u
+
+# ---- merged config (common + crazysim + crazysim_debug): read below and kept with the data ----
+python3 - "$YAML" <<'PYEOF'
+import os, sys, yaml
+from ament_index_python.packages import get_package_share_directory
+from crazyflie_test.config_merge import merge_yaml_files
+cfg = os.path.join(get_package_share_directory('crazyflie_test'), 'config')
+merged = merge_yaml_files([os.path.join(cfg, f) for f in ('common.yaml', 'crazysim.yaml', 'crazysim_debug.yaml')])
+with open(sys.argv[1], 'w') as f:
+    f.write('# merged by run_yaw_debug.sh from common.yaml + crazysim.yaml + crazysim_debug.yaml\n')
+    yaml.safe_dump(merged, f, sort_keys=False)
+PYEOF
 
 # ---- read the yaml: enabled drones and controller ----
 # Prints: <controller> <x of first enabled drone> <y of first enabled drone> <contiguous?> <enabled names...>
@@ -67,69 +77,38 @@ EOF
 )
 NUM_CFS=$(wc -w <<< "$CFS")
 [ "$NUM_CFS" -ge 1 ] || { say "no drone is enabled in $YAML"; exit 1; }
-[ "$CONTIG" = yes ] || { say "enabled drones ($CFS) must be the first ones in the yaml (cf_1, cf_1+cf_2, ...): the sim serves ports 19850.. in order"; exit 1; }
+[ "$CONTIG" = yes ] || { say "enabled drones ($CFS) must be the first ones in config/crazysim.yaml (cf_1, cf_1+cf_2, ...): the sim serves ports 19850.. in order"; exit 1; }
 
-# LAYOUT=auto: 1 enabled drone -> single-agent launcher at the drone's yaml initial_position,
-#              N enabled drones -> square launcher with N drones ((0,0) (1,0) (0,1) (1,1) = yaml positions)
-if [ "$LAYOUT" = auto ]; then
-    if [ "$NUM_CFS" -eq 1 ]; then LAYOUT=single; else LAYOUT=square; fi
-fi
+# LAYOUT (auto/single/square/obstacles) is resolved by bringup.launch.py (sim_layout:=...)
 say "output folder : $OUT"
 say "controller    : $CONTROLLER   enabled drones ($NUM_CFS): $CFS"
 say "layout        : $LAYOUT   model: $MODEL   runs: $RUNS   pause: ${PAUSE}s"
-[ "$LAYOUT" = obstacles ] && say "WARNING: spawn_obstacles_4.txt spawns at (0,0) (1,0) (0,-1) (-0.5,-1.3) but the yaml says (0,0) (1,0) (0,1) (1,1)"
 read -r -t 5 -p "$(echo -e '\e[1;36m[yaw-debug]\e[0m') starting in 5 s (Ctrl+C to abort) " || echo
 
-# ---- clean shutdown: bag first (so it closes properly), then server, then sim ----
-SIM_PID="" ; SRV_PID="" ; BAG_PID=""
+# ---- clean shutdown: bag first (so it closes properly), then sim + server (one launch) ----
+BRINGUP_PID="" ; BAG_PID=""
 cleanup() {
     trap - INT TERM EXIT
     say "stopping ..."
     [ -n "$BAG_PID" ] && kill -INT -- -"$BAG_PID" 2>/dev/null && sleep 2
-    [ -n "$SRV_PID" ] && kill -INT -- -"$SRV_PID" 2>/dev/null && sleep 2
-    [ -n "$SIM_PID" ] && kill -INT -- -"$SIM_PID" 2>/dev/null && sleep 2
-    for p in $BAG_PID $SRV_PID $SIM_PID; do kill -TERM -- -"$p" 2>/dev/null; done
+    [ -n "$BRINGUP_PID" ] && kill -INT -- -"$BRINGUP_PID" 2>/dev/null && sleep 6
+    for p in $BAG_PID $BRINGUP_PID; do kill -TERM -- -"$p" 2>/dev/null; done
     say "done. data in $OUT"
     say "  bag      : $OUT/bag"
     say "  run times: $OUT/runs.csv"
 }
 trap cleanup INT TERM EXIT
 
-# ---- 1. simulator ----
-case "$LAYOUT" in
-    single)
-        SIM_CMD=(bash "$LAUNCH_DIR/sitl_singleagent.sh" -m "$MODEL" -x "$X0" -y "$Y0")
-        NUM_AGENTS=1 ;;
-    square)
-        SIM_CMD=(bash "$LAUNCH_DIR/sitl_multiagent_square.sh" -n "$NUM_CFS" -m "$MODEL")
-        NUM_AGENTS=$NUM_CFS ;;
-    obstacles)
-        SIM_CMD=(bash "$LAUNCH_DIR/sitl_multiagent_text.sh" -m "$MODEL" -f spawn_obstacles_4.txt -s scene_obstacles.xml)
-        NUM_AGENTS=4 ;;
-    *)
-        say "unknown LAYOUT=$LAYOUT (use auto, single, square or obstacles)"; exit 1 ;;
-esac
-say "starting simulator: ${SIM_CMD[*]}"
-setsid "${SIM_CMD[@]}" > "$OUT/sim.log" 2>&1 &
-SIM_PID=$!
-
-for i in $(seq 60); do
-    [ "$(grep -c 'firmware connected' "$OUT/sim.log")" -ge "$NUM_AGENTS" ] && break
-    kill -0 "$SIM_PID" 2>/dev/null || { say "simulator exited - see $OUT/sim.log"; tail -20 "$OUT/sim.log"; exit 1; }
-    sleep 1
-done
-say "simulator up ($(grep -c 'firmware connected' "$OUT/sim.log")/$NUM_AGENTS firmware connected)"
-sleep 3
-
-# ---- 2. Crazyswarm2 server ----
-say "starting Crazyswarm2 server (cflib backend)"
-setsid ros2 launch crazyflie launch.py backend:=cflib crazyflies_yaml_file:="$YAML" > "$OUT/server.log" 2>&1 &
-SRV_PID=$!
+# ---- 1+2. simulator + Crazyswarm2 server (bringup.launch.py waits for the firmware itself) ----
+say "starting CrazySim + Crazyswarm2 server (bringup.launch.py mode:=crazysim sim_debug:=true)"
+setsid ros2 launch crazyflie_test bringup.launch.py mode:=crazysim sim_debug:=true \
+    sim_layout:="$LAYOUT" sim_model:="$MODEL" > "$OUT/bringup.log" 2>&1 &
+BRINGUP_PID=$!
 
 for cf in $CFS; do
-    for i in $(seq 60); do
+    for i in $(seq 120); do
         timeout 3 ros2 topic echo --once "/$cf/pose" > /dev/null 2>&1 && break
-        kill -0 "$SRV_PID" 2>/dev/null || { say "server exited - see $OUT/server.log"; tail -20 "$OUT/server.log"; exit 1; }
+        kill -0 "$BRINGUP_PID" 2>/dev/null || { say "bringup exited - see $OUT/bringup.log"; tail -20 "$OUT/bringup.log"; exit 1; }
         sleep 1
     done
     say "  /$cf/pose is publishing"

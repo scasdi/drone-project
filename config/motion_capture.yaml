@@ -5,7 +5,7 @@
     # Specify the hostname or IP of the computer running the motion capture software
     hostname: "192.168.77.1"
     # IP of THIS computer's network card that is connected to the OptiTrack network
-    interface_ip: "auto"  # launch.py replaces this with this PC's IP on the OptiTrack network
+    interface_ip: "auto"  # bringup.launch.py (mode:=real) replaces this with this PC's IP on the OptiTrack network
 
     topics:
       frame_id: "mocap"

@@ -29,7 +29,7 @@ FLY_Z = 0.3         # [m] above this the drone counts as flying
 OSC_DPS = 10.0      # |gyro.z| above this after the trajectory starts = yaw oscillation onset
 CMD_LIMIT = 32000   # Mellinger clamps the yaw command to +/- 32000
 
-# column layout of the custom topics (see crazyflies_sim.yaml)
+# column layout of the custom topics (see config/crazysim_debug.yaml)
 COLS = {
     'dbg_sp': ['tx', 'ty', 'tz', 'est_z', 'mel_thrust'],
     'dbg_motors': ['m1', 'm2', 'm3', 'm4', 'sup_info', 'thrust'],

@@ -1,0 +1,32 @@
+# Settings shared by EVERY mode (real drones and CrazySim).
+#
+# The launch file builds the final Crazyswarm2 config by merging, in this order:
+#     common.yaml  ->  real.yaml  OR  crazysim.yaml  ->  (optional) crazysim_debug.yaml
+# A later file adds to / overrides an earlier one (nested keys are merged, lists are replaced).
+# So: put a setting here if it must be the same in sim and on the real drone.
+fileversion: 3
+
+all:
+  # firmware logging for all drones (use robot_types/type_name to set per type, or
+  # robots/drone_name to set per drone)
+  firmware_logging:
+    enabled: true
+    default_topics:
+      # remove to disable default topic
+      pose:
+        frequency: 10 # Hz
+      status:
+        frequency: 1 # Hz
+  # firmware parameters for all drones (use robot_types/type_name to set per type, or
+  # robots/drone_name to set per drone)
+  firmware_params:
+    commander:
+      enHighLevel: 1
+    stabilizer:
+      estimator: 2 # 1: complementary, 2: kalman
+      controller: 2 # 1: PID, 2: mellinger
+  # reference frame for on-board state-estimate of all drones
+  reference_frame: "world"
+  broadcasts:
+    num_repeats: 15 # number of times broadcast commands are repeated
+    delay_between_repeats_ms: 1 # delay in milliseconds between individual repeats

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from ament_index_python.packages import get_package_share_directory
 from crazyflie_py import Crazyswarm
 from crazyflie_py.uav_trajectory import Trajectory
 import numpy as np
@@ -13,7 +14,8 @@ def main():
     allcfs = swarm.allcfs
 
     traj1 = Trajectory()
-    traj1.loadcsv(Path(__file__).parent / 'data/figure8.csv')
+    # data/ is installed to share/crazyflie_test/data by setup.py
+    traj1.loadcsv(Path(get_package_share_directory('crazyflie_test')) / 'data' / 'figure8.csv')
 
     # enable logging
     allcfs.setParam('usd.logging', 1)

@@ -1,0 +1,61 @@
+# REAL drones only (Crazyradio + OptiTrack). Merged on top of common.yaml.
+# Only what differs from simulation belongs here: radio URIs, mocap tracking, battery limits.
+fileversion: 3
+
+robots:
+  cf238:
+    enabled: true
+    uri: radio://0/80/2M/E7E7E7E7E7
+    initial_position: [0.0, 0.0, 0.0]
+    type: cf21  # see robot_types
+    # firmware_params:
+    #   kalman:
+    #     pNAcc_xy: 1.0 # default 0.5
+    # firmware_logging:
+    #   enabled: true
+    #   custom_topics:
+    #     topic_name3:
+    #       frequency: 1
+    #       vars: ["acc.x", "acc.y"]
+    # reference_frame: "odom_cf231" # use a custom reference frame if no global coordinate system is available
+
+  cf5:
+    enabled: false
+    uri: radio://0/80/2M/E7E7E7E705
+    initial_position: [0.0, -0.5, 0.0]
+    type: cf21  # see robot_types
+
+# Definition of the various robot types
+robot_types:
+  cf21:
+    motion_capture:
+      tracking: "vendor" # one of "vendor", "librigidbodytracker"
+      # only if enabled; see motion_capture.yaml
+      marker: default_single_marker
+      dynamics: default
+    big_quad: false
+    battery:
+      voltage_warning: 3.8  # V
+      voltage_critical: 3.7 # V
+
+  cf21_mocap_deck:
+    motion_capture:
+      tracking: "librigidbodytracker" # one of "vendor", "librigidbodytracker"
+      # only if enabled; see motion_capture.yaml
+      marker: mocap_deck
+      dynamics: default
+    big_quad: false
+    battery:
+      voltage_warning: 3.8  # V
+      voltage_critical: 3.7 # V
+
+all:
+  firmware_params:
+    # How much the onboard Kalman filter trusts the OptiTrack position/attitude (mocap only)
+    locSrv:
+      extPosStdDev: 1.0e-3
+      extQuatStdDev: 0.5e-1
+    # ring:
+    #   effect: 16 # 6: double spinner, 7: solid color, 16: packetRate
+    # kalman:
+    #   resetEstimation: 1

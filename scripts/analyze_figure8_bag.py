@@ -6,7 +6,7 @@ the flights get worse from run to run.
 
 Usage (needs `source ~/install/setup.bash` first):
     python3 analyze_figure8_bag.py /tmp/figure8_runs
-    python3 analyze_figure8_bag.py /tmp/figure8_runs --yaml ~/ros_ws/src/crazyflie_test/config/crazyflies_sim.yaml
+    python3 analyze_figure8_bag.py /tmp/figure8_runs --yaml ~/ros_ws/src/crazyflie_test/config/crazysim.yaml
 
 What it measures, for every run and every drone:
   ground_err  : distance (XY) between where the drone sat before takeoff and its yaml home
@@ -33,7 +33,7 @@ from geometry_msgs.msg import PoseStamped
 from crazyflie_py.uav_trajectory import Trajectory
 
 FIG8_CSV = Path.home() / 'crazyswarm2/crazyflie_examples/crazyflie_examples/data/figure8.csv'
-DEFAULT_YAML = Path.home() / 'ros_ws/src/crazyflie_test/config/crazyflies_sim.yaml'
+DEFAULT_YAML = Path.home() / 'ros_ws/src/crazyflie_test/config/crazysim.yaml'
 FLY_Z = 0.3          # [m] above this height a drone counts as "flying"
 MIN_FLIGHT_S = 8.0   # [s] shorter airborne segments are ignored (a figure8 run is ~17 s)
 CRASH_TILT = 60.0    # [deg]
