@@ -1,0 +1,89 @@
+# Crazyswarm2 config for CrazySim (software-in-the-loop) drones.
+# Matches: sitl_multiagent_square.sh -n 4  -> spawns at (0,0) (1,0) (0,1) (1,1)
+# CrazySim lives in /mnt/Storage/simulator/CrazySim (MuJoCo backend has the Multiranger).
+# Drone N listens on udp://127.0.0.1:(19850+N).
+# To fly real drones instead, use the radio:// config (crazyswarm2/crazyflie/config/crazyflies.yaml).
+fileversion: 3
+
+robots:
+  cf_1:
+    enabled: true
+    uri: udp://127.0.0.1:19850
+    initial_position: [0.0, 0.0, 0.0]
+    type: cf_sim
+  cf_2:
+    enabled: false
+    uri: udp://127.0.0.1:19851
+    initial_position: [1.0, 0.0, 0.0]
+    type: cf_sim
+  cf_3:
+    enabled: false
+    uri: udp://127.0.0.1:19852
+    initial_position: [0.0, 1.0, 0.0]
+    type: cf_sim
+  cf_4:
+    enabled: false
+    uri: udp://127.0.0.1:19853
+    initial_position: [1.0, 1.0, 0.0]
+    type: cf_sim
+
+robot_types:
+  cf_sim:
+    motion_capture:
+      tracking: "vendor"   # no mocap in sim: the firmware estimator uses simulated sensors
+    big_quad: false
+
+all:
+  firmware_logging:
+    enabled: true
+    default_topics:
+      pose:
+        frequency: 10 # Hz
+      scan:            # Multiranger -> sensor_msgs/LaserScan on /<name>/scan (MuJoCo sim + real deck)
+        frequency: 10 # Hz
+      odom:
+        frequency: 10 # Hz
+      status:
+        frequency: 1 # Hz
+    # Debug topics (added to find why drones drop mid-figure8).
+    # Each becomes /<name>/<topic> (crazyflie_interfaces/LogDataGeneric, "values" in the order below).
+    # One cflib log block holds at most 26 bytes: floats/int32 = 4 bytes, uint16 = 2.
+    custom_topics:
+      dbg_sp:
+        frequency: 50 # Hz
+        vars: ["ctrltarget.x", "ctrltarget.y", "ctrltarget.z", "stateEstimate.z", "ctrlMel.cmd_thrust"]
+      # motor.m1..m4 = PWM actually sent to the simulator (motor.m1req stayed 0 in SITL).
+      # stabilizer.thrust = thrust command of whichever controller is active (PID or Mellinger).
+      dbg_motors:
+        frequency: 50 # Hz
+        vars: ["motor.m1", "motor.m2", "motor.m3", "motor.m4", "supervisor.info", "stabilizer.thrust"]
+      # --- yaw-loop debug (step C) ---
+      # stabilizer.yaw [deg] estimated yaw | gyro.z [deg/s] measured yaw rate
+      # controller.yaw [deg] PID yaw target | controller.yawRate [deg/s] PID angle-loop output
+      # controller.cmd_yaw = PID yaw motor command | ctrlMel.cmd_yaw = Mellinger yaw motor command
+      # (only the active controller's values change; the other stays frozen)
+      dbg_yaw:
+        frequency: 100 # Hz
+        vars: ["stabilizer.yaw", "gyro.z", "controller.yaw", "controller.yawRate", "controller.cmd_yaw", "ctrlMel.cmd_yaw"]
+      # PID yaw terms (P/I of angle loop and rate loop) + stabilizer.rtStab [Hz].
+      # In SITL the firmware loop waits for every IMU packet from MuJoCo (dt = 1 ms),
+      # so rtStab ~ 1000 means the physics runs in real time; rtStab/1000 = real-time factor.
+      dbg_yawpid:
+        frequency: 50 # Hz
+        vars: ["pid_attitude.yaw_outP", "pid_attitude.yaw_outI", "pid_rate.yaw_outP", "pid_rate.yaw_outI", "stabilizer.rtStab", "controller.cmd_thrust"]
+  firmware_params:
+    commander:
+      enHighLevel: 1
+    stabilizer:
+      estimator: 2 # 1: complementary, 2: kalman
+      controller: 2 # 1: PID, 2: mellinger
+    # Yaw gains back to the firmware defaults (= what real Crazyflies fly with) for the option-A test
+    # (rotor-acceleration torque added to crazysim.py). Step B used kR_z 30000 / kw_z 6000:
+    # no falls, but the yaw oscillation still grew (sessions yaw_debug_20261216_123128 / _124142).
+    ctrlMel:
+      kR_z: 60000   # yaw angle P-gain  (firmware default)
+      kw_z: 12000   # yaw rate (damping, D-like) gain (firmware default)
+  reference_frame: "world"
+  broadcasts:
+    num_repeats: 15
+    delay_between_repeats_ms: 1

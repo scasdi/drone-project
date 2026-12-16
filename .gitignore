@@ -1,0 +1,24 @@
+# Python bytecode (regenerated automatically)
+__pycache__/
+*.pyc
+
+# colcon output (in case colcon is ever run inside this folder)
+build/
+install/
+log/
+
+# cflib parameter/log-variable caches (written to the folder you launch from)
+cache/
+
+# Flight recordings and logs - keep them outside the repo
+*.bag
+*.db3
+*.mcap
+rosbag2_*/
+log[0-9]*.csv
+params[0-9]*.csv
+
+# Editor / OS clutter
+.vscode/
+*.swp
+.DS_Store
