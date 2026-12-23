@@ -31,6 +31,7 @@ setup(
         'console_scripts': [
             'hello_world = crazyflie_test.hello_world:main',
             'figure8 = crazyflie_test.figure8:main',
+            'fly = crazyflie_test.fly:main',
         ],
     },
 )

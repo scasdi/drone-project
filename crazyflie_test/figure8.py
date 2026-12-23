@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
+import os
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
@@ -17,8 +18,12 @@ def main():
     # data/ is installed to share/crazyflie_test/data by setup.py
     traj1.loadcsv(Path(get_package_share_directory('crazyflie_test')) / 'data' / 'figure8.csv')
 
+    # SD-card logging exists only on the real drone (CF_MODE is set by `ros2 run crazyflie_test fly`)
+    usd_logging = os.environ.get('CF_MODE') != 'crazysim'
+
     # enable logging
-    allcfs.setParam('usd.logging', 1)
+    if usd_logging:
+        allcfs.setParam('usd.logging', 1)
 
     # Crazyflie 2.1 Brushless (and Bolt-based drones) must be armed before flight.
     # Either arm using the joystick or uncomment the following lines.
@@ -50,7 +55,8 @@ def main():
     # allcfs.arm(False)
 
     # disable logging
-    allcfs.setParam('usd.logging', 0)
+    if usd_logging:
+        allcfs.setParam('usd.logging', 0)
 
 
 if __name__ == '__main__':
