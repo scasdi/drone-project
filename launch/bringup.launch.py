@@ -17,6 +17,12 @@ mode:=crazysim  Starts CrazySim (MuJoCo + one firmware process per enabled drone
                 No motion capture. Needs a desktop session (the MuJoCo window).
                 Config = config/common.yaml + config/crazysim.yaml (+ config/crazysim_debug.yaml
                 with sim_debug:=true)
+                Once the server is up, it also opens, for the FIRST enabled drone:
+                  - keyboard control: vel_mux + teleop_twist_keyboard in its own xterm window
+                    (first key press takes off, moving keys fly, any key with negative z lands)
+                  - the occupancy-grid mapper (simple_mapper_multiranger -> /<drone>/map)
+                  - RViz with config/crazysim.rviz (map, laser scan, TF)
+                  - rqt_graph (press its refresh button if the graph looks incomplete)
 
 There is deliberately no default mode, so a real flight never starts by accident.
 """
@@ -33,6 +39,7 @@ from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunch
 from launch.event_handlers import OnProcessIO
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 from crazyflie_test.config_merge import merge_yaml_files, write_merged_config
 
@@ -42,6 +49,11 @@ DEFAULT_BACKEND = {'real': 'cpp', 'crazysim': 'cflib'}
 
 # Inside the CrazySim folder: where its MuJoCo launch scripts live
 CRAZYSIM_LAUNCH_SUBDIR = 'crazyflie-firmware/tools/crazyflie-simulation/simulator_files/mujoco/launch'
+
+# Sim tools started after the Crazyswarm2 server: seconds AFTER the server start
+SIM_TOOLS_DELAY = {'mapper': 2.0, 'rviz': 2.0, 'keyboard': 4.0, 'rqt_graph': 8.0}
+SIM_HOVER_HEIGHT = 0.3  # m, height the keyboard control takes off to and holds
+RVIZ_TEMPLATE = 'crazysim.rviz'  # in config/, with CF_NAME where the drone name goes
 
 
 def detect_local_ip(remote_ip: str) -> str:
@@ -60,8 +72,13 @@ def is_true(value: str) -> bool:
 
 
 def crazyswarm_server(context, crazyflies_yaml: str, motion_capture_yaml: str,
-                      backend: str, mocap: bool):
-    """Include the upstream Crazyswarm2 launch with our merged config."""
+                      backend: str, mocap: bool, teleop: bool = True, rviz: str = None):
+    """Include the upstream Crazyswarm2 launch with our merged config.
+
+    teleop: upstream's joystick teleop (joy_node + teleop). Left on in real mode as before;
+            turned off in CrazySim, where the keyboard control replaces it.
+    rviz:   None = pass the rviz:= launch argument through; otherwise 'True'/'False'.
+    """
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(get_package_share_directory('crazyflie'), 'launch', 'launch.py')),
@@ -70,7 +87,8 @@ def crazyswarm_server(context, crazyflies_yaml: str, motion_capture_yaml: str,
             'motion_capture_yaml_file': motion_capture_yaml,
             'backend': backend,
             'mocap': str(mocap),
-            'rviz': arg(context, 'rviz'),
+            'teleop': str(teleop),
+            'rviz': arg(context, 'rviz') if rviz is None else rviz,
             'debug': 'False',  # upstream's "debug" = run the cpp server under gdb; never wanted here
         }.items(),
     )
@@ -113,6 +131,69 @@ def setup_real(context, config_dir: str, backend: str):
 
 
 # ------------------------------------------------------------------------ crazysim
+
+def write_rviz_config(config_dir: str, drone: str) -> str:
+    """Fill the drone name into the RViz template and write it to a temp file."""
+    with open(os.path.join(config_dir, RVIZ_TEMPLATE)) as f:
+        text = f.read().replace('CF_NAME', drone)
+    fd, path = tempfile.mkstemp(prefix='crazysim_', suffix='.rviz')
+    with os.fdopen(fd, 'w') as f:
+        f.write(text)
+    return path
+
+
+def sim_tools(config_dir: str, drone: str, server_delay: float):
+    """Keyboard control, mapper, RViz and rqt_graph for one drone, timed after the server."""
+    prefix = '/' + drone
+
+    keyboard = [
+        Node(
+            package='crazyflie_examples',
+            executable='vel_mux',
+            name='vel_mux',
+            output='screen',
+            parameters=[{'hover_height': SIM_HOVER_HEIGHT},
+                        {'incoming_twist_topic': '/cmd_vel'},
+                        {'robot_prefix': prefix}],
+        ),
+        Node(
+            package='teleop_twist_keyboard',
+            executable='teleop_twist_keyboard',
+            name='teleop_twist_keyboard',
+            prefix='xterm -title "Keyboard control" -e',
+            output='screen',
+        ),
+    ]
+    mapper = Node(
+        package='crazyflie_examples',
+        executable='simple_mapper_multiranger',
+        name='simple_mapper_multiranger',
+        output='screen',
+        parameters=[{'robot_prefix': prefix}],
+    )
+    rviz = Node(
+        package='rviz2',
+        executable='rviz2',
+        name='rviz2',
+        arguments=['-d', write_rviz_config(config_dir, drone)],
+        output='screen',
+    )
+    rqt_graph = Node(
+        package='rqt_graph',
+        executable='rqt_graph',
+        name='rqt_graph',
+        output='screen',
+    )
+
+    return [
+        LogInfo(msg=f'[{PACKAGE}] sim tools for {drone}: keyboard (xterm window), mapper '
+                    f'({prefix}/map), RViz, rqt_graph'),
+        TimerAction(period=server_delay + SIM_TOOLS_DELAY['mapper'], actions=[mapper]),
+        TimerAction(period=server_delay + SIM_TOOLS_DELAY['rviz'], actions=[rviz]),
+        TimerAction(period=server_delay + SIM_TOOLS_DELAY['keyboard'], actions=keyboard),
+        TimerAction(period=server_delay + SIM_TOOLS_DELAY['rqt_graph'], actions=[rqt_graph]),
+    ]
+
 
 def setup_crazysim(context, config_dir: str, backend: str):
     if backend == 'cpp':
@@ -187,8 +268,9 @@ def setup_crazysim(context, config_dir: str, backend: str):
         return [
             LogInfo(msg=f'[{PACKAGE}] {reason} -> starting Crazyswarm2 server in {delay:g} s'),
             TimerAction(period=delay, actions=[
-                crazyswarm_server(context, crazyflies_yaml, motion_capture_yaml, backend, mocap=False)]),
-        ]
+                crazyswarm_server(context, crazyflies_yaml, motion_capture_yaml, backend,
+                                  mocap=False, teleop=False, rviz='False')]),
+        ] + sim_tools(config_dir, enabled[0], delay)
 
     def on_sim_output(event):
         state['connected'] += event.text.decode(errors='ignore').count('firmware connected')
@@ -237,7 +319,8 @@ def generate_launch_description():
                               description='Where to run: "real" or "crazysim" (required)'),
         DeclareLaunchArgument('backend', default_value='',
                               description='Crazyswarm2 server backend (default: cpp for real, cflib for crazysim)'),
-        DeclareLaunchArgument('rviz', default_value='False', description='Also open RViz'),
+        DeclareLaunchArgument('rviz', default_value='False',
+                              description='[real] also open the upstream RViz (crazysim always opens its own)'),
         # real only
         DeclareLaunchArgument('motive_ip', default_value='',
                               description='[real] IP of the OptiTrack/Motive PC (default: from yaml)'),
