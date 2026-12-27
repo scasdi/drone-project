@@ -10,21 +10,25 @@ robots:
     uri: udp://127.0.0.1:19850
     initial_position: [0.0, 0.0, 0.0]
     type: cf_sim
+    reference_frame: "cf_1/odom"   # the occupancy-grid mapper attaches its map to <name>/odom
   cf_2:
     enabled: false
     uri: udp://127.0.0.1:19851
     initial_position: [1.0, 0.0, 0.0]
     type: cf_sim
+    reference_frame: "cf_2/odom"
   cf_3:
     enabled: false
     uri: udp://127.0.0.1:19852
     initial_position: [0.0, 1.0, 0.0]
     type: cf_sim
+    reference_frame: "cf_3/odom"
   cf_4:
     enabled: false
     uri: udp://127.0.0.1:19853
     initial_position: [1.0, 1.0, 0.0]
     type: cf_sim
+    reference_frame: "cf_4/odom"
 
 robot_types:
   cf_sim:
@@ -39,3 +43,6 @@ all:
         frequency: 10 # Hz
       odom:
         frequency: 10 # Hz
+  firmware_params:
+    stabilizer:
+      controller: 1 # PID (sim only): Mellinger ignores the x/y velocity of the keyboard's hover commands
