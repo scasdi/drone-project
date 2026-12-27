@@ -22,7 +22,16 @@ With several drones, the `obstacles` and `square` spawn layouts fit the forest, 
 
 ## Use
 
-From CrazySim's `crazyflie-firmware` folder, with the map's **absolute** path:
+With our launch (`free` = no extra obstacles, the default):
+
+```bash
+ros2 launch crazyflie_test bringup.launch.py mode:=crazysim map:=maze   # free | forest | gates | layers | maze
+```
+
+A new map file here needs one `colcon build --symlink-install --packages-select crazyflie_test`
+and an entry in `MAPS` in `launch/bringup.launch.py`.
+
+By hand, from CrazySim's `crazyflie-firmware` folder, with the map's **absolute** path:
 
 ```bash
 bash tools/crazyflie-simulation/simulator_files/mujoco/launch/sitl_singleagent.sh -s /path/to/scene_maze.xml

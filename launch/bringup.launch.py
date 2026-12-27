@@ -4,6 +4,7 @@ Usage:
     ros2 launch crazyflie_test bringup.launch.py mode:=real
     ros2 launch crazyflie_test bringup.launch.py mode:=crazysim
     ros2 launch crazyflie_test bringup.launch.py mode:=crazysim sim_debug:=true   # + debug topics/gains
+    ros2 launch crazyflie_test bringup.launch.py mode:=crazysim map:=maze         # + obstacle map
 Then, in a second terminal:  ros2 run crazyflie_test hello_world
 
 mode:=real      Crazyswarm2 server (backend cpp by default) + OptiTrack bridge.
@@ -17,6 +18,8 @@ mode:=crazysim  Starts CrazySim (MuJoCo + one firmware process per enabled drone
                 No motion capture. Needs a desktop session (the MuJoCo window).
                 Config = config/common.yaml + config/crazysim.yaml (+ config/crazysim_debug.yaml
                 with sim_debug:=true)
+                map: free (default: the layout's own world) | forest | gates | layers | maze
+                     -> maps/scene_<map>.xml (see maps/README.md)
 
 There is deliberately no default mode, so a real flight never starts by accident.
 """
@@ -42,6 +45,15 @@ DEFAULT_BACKEND = {'real': 'cpp', 'crazysim': 'cflib'}
 
 # Inside the CrazySim folder: where its MuJoCo launch scripts live
 CRAZYSIM_LAUNCH_SUBDIR = 'crazyflie-firmware/tools/crazyflie-simulation/simulator_files/mujoco/launch'
+
+# map:=<name> -> scene file in this package's maps/ folder (None = the layout's own world)
+MAPS = {
+    'free': None,
+    'forest': 'scene_forest.xml',
+    'gates': 'scene_gates.xml',
+    'layers': 'scene_layers.xml',
+    'maze': 'scene_maze.xml',
+}
 
 
 def detect_local_ip(remote_ip: str) -> str:
@@ -161,6 +173,24 @@ def setup_crazysim(context, config_dir: str, backend: str):
         raise RuntimeError(f'Unknown sim_layout:={layout} (use auto, single, square or obstacles).')
     sim_cmd[0] = os.path.join(launch_dir, sim_cmd[0])
 
+    # map:=<name> -> give the simulator our scene file (absolute path) with -s
+    map_name = arg(context, 'map').strip().lower()
+    if map_name not in MAPS:
+        raise RuntimeError(f'Unknown map:={map_name} (use {", ".join(MAPS)}).')
+    scene = MAPS[map_name]
+    if scene is not None:
+        if map_name == 'gates' and num_agents > 1:
+            raise RuntimeError('map:=gates works with one drone only: one of its walls stands on '
+                               'the spawn point (1, 0) of the multi-drone layouts.')
+        scene_path = os.path.join(get_package_share_directory(PACKAGE), 'maps', scene)
+        if not os.path.isfile(scene_path):
+            raise RuntimeError(f'Map file {scene_path} not found. Rebuild the package '
+                               '(colcon build --symlink-install --packages-select crazyflie_test).')
+        if '-s' in sim_cmd:   # obstacles layout: replace its scene_obstacles.xml
+            sim_cmd[sim_cmd.index('-s') + 1] = scene_path
+        else:
+            sim_cmd += ['-s', scene_path]
+
     # Run the simulator in its own process group, so Ctrl+C stops it together with all the
     # firmware processes it started (not just the top-level bash script).
     group_wrapper = ('setsid "$@" & pid=$!; '
@@ -204,7 +234,7 @@ def setup_crazysim(context, config_dir: str, backend: str):
 
     actions = [
         LogInfo(msg=f'[{PACKAGE}] mode CRAZYSIM | backend {backend} | layout {layout} | '
-                    f'model {model} | drones: {" ".join(enabled)}'
+                    f'map {map_name} | model {model} | drones: {" ".join(enabled)}'
                     + (' | DEBUG topics/gains ON' if 'crazysim_debug.yaml' in files else '')),
         LogInfo(msg=f'[{PACKAGE}] config: {crazyflies_yaml}'),
         RegisterEventHandler(OnProcessIO(target_action=simulator,
@@ -252,6 +282,9 @@ def generate_launch_description():
                               description='[crazysim] CrazySim drone model'),
         DeclareLaunchArgument('sim_layout', default_value='auto',
                               description='[crazysim] auto | single | square | obstacles'),
+        DeclareLaunchArgument('map', default_value='free',
+                              description='[crazysim] free | forest | gates | layers | maze '
+                                          '(free = no extra obstacles; see maps/README.md)'),
         DeclareLaunchArgument('sim_wait', default_value='15',
                               description='[crazysim] start the server after this many seconds at the '
                                           'latest, even if "firmware connected" was not seen'),

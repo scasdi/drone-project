@@ -15,6 +15,7 @@ setup(
         (os.path.join('share', package_name, 'config'),
             glob('config/*.yaml') + glob('config/*.txt')),
         (os.path.join('share', package_name, 'data'), glob('data/*.csv')),
+        (os.path.join('share', package_name, 'maps'), glob('maps/*.xml')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
