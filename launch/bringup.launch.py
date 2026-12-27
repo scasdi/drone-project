@@ -35,7 +35,8 @@ import socket
 import tempfile
 
 import yaml
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import (PackageNotFoundError, get_package_prefix,
+                                         get_package_share_directory)
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
                             LogInfo, OpaqueFunction, RegisterEventHandler, TimerAction)
@@ -154,14 +155,31 @@ def write_rviz_config(config_dir: str, drone: str) -> str:
     return path
 
 
+def find_crazyswarm_node(name: str) -> dict:
+    """Return package + executable of a Crazyswarm2 helper node.
+
+    Newer Crazyswarm2 has it as crazyflie_examples/<name>, older versions as crazyflie/<name>.py.
+    """
+    candidates = (('crazyflie_examples', name), ('crazyflie', name + '.py'))
+    for package, executable in candidates:
+        try:
+            prefix = get_package_prefix(package)
+        except PackageNotFoundError:
+            continue
+        if os.path.isfile(os.path.join(prefix, 'lib', package, executable)):
+            return {'package': package, 'executable': executable}
+    raise RuntimeError(f'Crazyswarm2 node "{name}" not found (looked for '
+                       + ' and '.join('/'.join(c) for c in candidates)
+                       + '). Is the Crazyswarm2 workspace built and sourced?')
+
+
 def sim_tools(config_dir: str, drone: str, server_delay: float):
     """Keyboard control, mapper, RViz and rqt_graph for one drone, timed after the server."""
     prefix = '/' + drone
 
     keyboard = [
         Node(
-            package='crazyflie_examples',
-            executable='vel_mux',
+            **find_crazyswarm_node('vel_mux'),
             name='vel_mux',
             output='screen',
             parameters=[{'hover_height': SIM_HOVER_HEIGHT},
@@ -177,8 +195,7 @@ def sim_tools(config_dir: str, drone: str, server_delay: float):
         ),
     ]
     mapper = Node(
-        package='crazyflie_examples',
-        executable='simple_mapper_multiranger',
+        **find_crazyswarm_node('simple_mapper_multiranger'),
         name='simple_mapper_multiranger',
         output='screen',
         parameters=[{'robot_prefix': prefix}],
